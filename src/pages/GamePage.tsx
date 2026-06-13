@@ -5,6 +5,7 @@ import {
   createGameFromSaved,
   movePlayer,
   useTorch,
+  usePowder,
   rest,
   nextFloor,
   startEscape,
@@ -62,6 +63,10 @@ export const GamePage: React.FC = () => {
 
   const handleUseTorch = useCallback(() => {
     setGame((prev) => useTorch(prev));
+  }, []);
+
+  const handleUsePowder = useCallback(() => {
+    setGame((prev) => usePowder(prev));
   }, []);
 
   const handleRest = useCallback(() => {
@@ -201,6 +206,11 @@ export const GamePage: React.FC = () => {
           e.preventDefault();
           handleUseTorch();
           break;
+        case 'q':
+        case 'Q':
+          e.preventDefault();
+          handleUsePowder();
+          break;
         case 'r':
         case 'R':
           if (!isSpace) {
@@ -223,6 +233,7 @@ export const GamePage: React.FC = () => {
     game.status,
     handleMove,
     handleUseTorch,
+    handleUsePowder,
     handleRest,
     handleRestart,
     handleInteract,
@@ -347,11 +358,13 @@ export const GamePage: React.FC = () => {
               player={game.player}
               turn={game.turn}
               status={game.status}
+              room={game.room}
             />
             <ControlPanel
               game={game}
               onMove={handleMove}
               onUseTorch={handleUseTorch}
+              onUsePowder={handleUsePowder}
               onRest={handleRest}
               onNextFloor={handleNextFloor}
               onStartEscape={handleStartEscape}

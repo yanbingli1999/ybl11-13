@@ -5,6 +5,7 @@ interface ControlPanelProps {
   game: GameState;
   onMove: (direction: 'up' | 'down' | 'left' | 'right') => void;
   onUseTorch: () => void;
+  onUsePowder: () => void;
   onRest: () => void;
   onNextFloor: () => void;
   onStartEscape: () => void;
@@ -15,6 +16,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   game,
   onMove,
   onUseTorch,
+  onUsePowder,
   onRest,
   onNextFloor,
   onStartEscape,
@@ -91,6 +93,29 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         </button>
 
         <button
+          onClick={onUsePowder}
+          disabled={isGameOver || game.player.incensePowderRemaining <= 0}
+          style={actionButtonStyle('#e879f9')}
+        >
+          💨 撒香粉 ({game.player.incensePowderRemaining}) [Q]
+        </button>
+
+        {game.room.isDamp && (
+          <div
+            style={{
+              padding: '6px',
+              backgroundColor: '#3b82f633',
+              borderRadius: '4px',
+              textAlign: 'center',
+              fontSize: '12px',
+              color: '#93c5fd',
+            }}
+          >
+            💧 房间潮湿，香粉会失效
+          </div>
+        )}
+
+        <button
           onClick={onRest}
           disabled={isGameOver}
           style={actionButtonStyle('#4ade80')}
@@ -165,7 +190,10 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         <div>💡 提示:</div>
         <div>• 方向键/WASD 移动</div>
         <div>• 推石头到机关上开门</div>
-        <div>• 小心陷阱和诅咒</div>
+        <div>• 按Q撒香粉观察风向</div>
+        <div>• 💨风向指向毒气口、暗门或陷阱</div>
+        <div>• 💧潮湿房间香粉会失效</div>
+        <div>• 香粉有限，谨慎使用</div>
         <div>• 见好就收，及时撤离</div>
       </div>
     </div>

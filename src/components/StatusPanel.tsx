@@ -1,10 +1,11 @@
 import React from 'react';
-import { PlayerState } from '../types/game';
+import { PlayerState, GameState } from '../types/game';
 
 interface StatusPanelProps {
   player: PlayerState;
   turn: number;
   status: string;
+  room: GameState['room'];
 }
 
 const StatBar: React.FC<{
@@ -54,10 +55,18 @@ const StatBar: React.FC<{
   );
 };
 
+const directionNames: Record<string, string> = {
+  up: '↑ 向上',
+  down: '↓ 向下',
+  left: '← 向左',
+  right: '→ 向右',
+};
+
 export const StatusPanel: React.FC<StatusPanelProps> = ({
   player,
   turn,
   status,
+  room,
 }) => {
   const statusText: Record<string, string> = {
     exploring: '🔍 探索中',
@@ -139,6 +148,19 @@ export const StatusPanel: React.FC<StatusPanelProps> = ({
         <div style={{ marginBottom: '8px' }}>
           🔥 火把: <strong>{player.torchesRemaining}</strong>
         </div>
+        <div style={{ marginBottom: '8px' }}>
+          💨 香粉: <strong>{player.incensePowderRemaining}</strong> 份
+        </div>
+        {room.isDamp && (
+          <div style={{ marginBottom: '8px', color: '#93c5fd' }}>
+            💧 房间潮湿
+          </div>
+        )}
+        {room.windPaths.length > 0 && (
+          <div style={{ marginBottom: '8px', color: '#e879f9' }}>
+            🌬️ 风向: <strong>{directionNames[room.windPaths[0].direction]}</strong>
+          </div>
+        )}
         <div style={{ marginBottom: '8px' }}>
           ⏱️ 回合: <strong>{turn}</strong>
         </div>

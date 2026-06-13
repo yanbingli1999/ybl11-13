@@ -9,7 +9,9 @@ export type TileType =
   | 'trap'
   | 'relic'
   | 'torch'
-  | 'chest';
+  | 'chest'
+  | 'vent'
+  | 'hiddenDoor';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
@@ -28,6 +30,25 @@ export interface Tile {
   trapType?: string;
   relicId?: string;
   torchFuel?: number;
+  powderLevel?: number;
+  revealed?: boolean;
+}
+
+export interface WindPath {
+  direction: Direction;
+  strength: number;
+  source: Position;
+  target: Position;
+  path: Position[];
+}
+
+export interface PowderTrail {
+  positions: Position[];
+  turnsRemaining: number;
+  direction: Direction;
+  revealedVent?: Position;
+  revealedHiddenDoor?: Position;
+  revealedTrap?: Position;
 }
 
 export interface Mechanism {
@@ -92,6 +113,7 @@ export interface PlayerState {
   inventory: InventoryItem[];
   depth: number;
   torchesRemaining: number;
+  incensePowderRemaining: number;
 }
 
 export interface InventoryItem {
@@ -126,6 +148,10 @@ export interface RoomTemplate {
   traps: TrapInstance[];
   relics: RelicInstance[];
   torches: Position[];
+  isDamp: boolean;
+  windPaths: WindPath[];
+  vents: Position[];
+  hiddenDoors: Position[];
 }
 
 export interface RoomState {
@@ -140,6 +166,11 @@ export interface RoomState {
   torches: { position: Position; fuel: number }[];
   entrance: Position;
   exit: Position;
+  isDamp: boolean;
+  windPaths: WindPath[];
+  powderTrails: PowderTrail[];
+  vents: { position: Position; revealed: boolean }[];
+  hiddenDoors: { position: Position; revealed: boolean }[];
 }
 
 export interface ExpeditionRecord {

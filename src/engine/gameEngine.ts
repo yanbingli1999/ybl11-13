@@ -26,6 +26,7 @@ export function createInitialPlayer(): PlayerState {
     inventory: [],
     depth: 1,
     torchesRemaining: 5,
+    incensePowderRemaining: 3,
   };
 }
 
@@ -92,6 +93,23 @@ function createRoomState(depth: number): RoomState {
     }
   }
 
+  const vents = template.vents.map((pos) => ({
+    position: { ...pos },
+    revealed: false,
+  }));
+
+  const hiddenDoors = template.hiddenDoors.map((pos) => ({
+    position: { ...pos },
+    revealed: false,
+  }));
+
+  const windPaths = template.windPaths.map((wp) => ({
+    ...wp,
+    source: { ...wp.source },
+    target: { ...wp.target },
+    path: wp.path.map((p) => ({ ...p })),
+  }));
+
   return {
     templateId: template.id,
     width: template.width,
@@ -104,6 +122,11 @@ function createRoomState(depth: number): RoomState {
     torches,
     entrance,
     exit,
+    isDamp: template.isDamp,
+    windPaths,
+    powderTrails: [],
+    vents,
+    hiddenDoors,
   };
 }
 
@@ -118,7 +141,7 @@ export function createInitialGame(): GameState {
     room,
     status: 'exploring',
     turn: 0,
-    message: '欢迎来到遗迹！方向键/WASD移动，空格互动。提示：推石头🪨到机关🔘上开门🔒',
+    message: '欢迎来到遗迹！方向键/WASD移动，空格互动。按Q撒香粉观察风向，风会吹向暗门、毒气口或陷阱！💨',
     escapeValue: 0,
   };
 
@@ -254,6 +277,7 @@ export function movePlayer(game: GameState, direction: Direction): GameState {
   checkTrap(newGame);
   checkRelic(newGame);
   checkEntranceExit(newGame);
+  updatePowderTrails(newGame);
   updateVisibility(newGame);
 
   if (newGame.player.stamina <= 0) {
@@ -610,6 +634,143 @@ export function useTorch(game: GameState): GameState {
 
   updateVisibility(newGame);
   return newGame;
+}
+
+export function usePowder(game: GameState): GameState {
+  const newGame = deepClone(game);
+
+  if (newGame.player.incensePowderRemaining <= 0) {
+    newGame.message = '没有香粉了！需要谨慎使用。';
+    return newGame;
+  }
+
+  if (newGame.player.stamina < 2) {
+    newGame.message = '体力不足，无法撒香粉。';
+    return newGame;
+  }
+
+  if (newGame.room.isDamp) {
+    newGame.player.incensePowderRemaining -= 1;
+    newGame.player.stamina -= 2;
+    newGame.message = '💧 房间太潮湿了！香粉被打湿，无法飘散观察风向...';
+    return newGame;
+  }
+
+  newGame.player.incensePowderRemaining -= 1;
+  newGame.player.stamina -= 2;
+  newGame.turn += 1;
+
+  const { x: px, y: py } = newGame.player.position;
+  const activeWindPaths = newGame.room.windPaths.filter(wp => {
+    return wp.path.some(p => Math.abs(p.x - px) <= 3 && Math.abs(p.y - py) <= 3);
+  });
+
+  if (activeWindPaths.length === 0) {
+    newGame.message = '💨 撒下了香粉，但附近没有明显的气流...试着移动到其他位置再试。';
+    updatePowderTrails(newGame);
+    updateVisibility(newGame);
+    return newGame;
+  }
+
+  const revealedPositions: Position[] = [];
+  const revealedItems: string[] = [];
+
+  for (const windPath of activeWindPaths) {
+    const offset = getDirectionOffset(windPath.direction);
+    let currentPos = { x: px, y: py };
+    const trail: Position[] = [{ ...currentPos }];
+    let revealedVentPos: Position | undefined;
+    let revealedHiddenDoorPos: Position | undefined;
+    let revealedTrapPos: Position | undefined;
+
+    for (let step = 0; step < windPath.strength + 3; step++) {
+      const nextX = currentPos.x + offset.x;
+      const nextY = currentPos.y + offset.y;
+
+      if (nextX < 0 || nextX >= newGame.room.width || nextY < 0 || nextY >= newGame.room.height) break;
+
+      const nextTile = newGame.room.tiles[nextY]?.[nextX];
+      if (!nextTile || nextTile.type === 'wall') break;
+
+      currentPos = { x: nextX, y: nextY };
+      trail.push({ ...currentPos });
+
+      const vent = newGame.room.vents.find(v => v.position.x === nextX && v.position.y === nextY);
+      if (vent && !vent.revealed) {
+        vent.revealed = true;
+        nextTile.revealed = true;
+        revealedVentPos = vent.position;
+        revealedItems.push('毒气口');
+      }
+
+      const hiddenDoor = newGame.room.hiddenDoors.find(h => h.position.x === nextX && h.position.y === nextY);
+      if (hiddenDoor && !hiddenDoor.revealed) {
+        hiddenDoor.revealed = true;
+        nextTile.revealed = true;
+        revealedHiddenDoorPos = hiddenDoor.position;
+        revealedItems.push('暗门');
+      }
+
+      const trap = newGame.room.traps.find(t => t.position.x === nextX && t.position.y === nextY && !t.visible);
+      if (trap) {
+        trap.visible = true;
+        revealedTrapPos = trap.position;
+        revealedItems.push('陷阱');
+      }
+
+      if (windPath.path.some(p => p.x === nextX && p.y === nextY)) {
+        const tile = newGame.room.tiles[nextY][nextX];
+        tile.powderLevel = Math.min(3, (tile.powderLevel || 0) + windPath.strength);
+        revealedPositions.push({ x: nextX, y: nextY });
+      }
+    }
+
+    if (trail.length > 1) {
+      newGame.room.powderTrails.push({
+        positions: trail,
+        turnsRemaining: 4,
+        direction: windPath.direction,
+        revealedVent: revealedVentPos,
+        revealedHiddenDoor: revealedHiddenDoorPos,
+        revealedTrap: revealedTrapPos,
+      });
+    }
+  }
+
+  for (const pos of revealedPositions) {
+    const tile = newGame.room.tiles[pos.y]?.[pos.x];
+    if (tile) {
+      tile.explored = true;
+      tile.visible = true;
+    }
+  }
+
+  if (revealedItems.length > 0) {
+    const uniqueItems = [...new Set(revealedItems)];
+    newGame.message = `💨 香粉随风飘散！发现了：${uniqueItems.join('、')}！剩余香粉：${newGame.player.incensePowderRemaining}份`;
+  } else {
+    newGame.message = `💨 香粉随风飘散，显示出风向！剩余香粉：${newGame.player.incensePowderRemaining}份`;
+  }
+
+  updatePowderTrails(newGame);
+  updateVisibility(newGame);
+  return newGame;
+}
+
+function updatePowderTrails(game: GameState) {
+  game.room.powderTrails = game.room.powderTrails.filter(trail => {
+    trail.turnsRemaining -= 1;
+    return trail.turnsRemaining > 0;
+  });
+
+  for (let y = 0; y < game.room.height; y++) {
+    for (let x = 0; x < game.room.width; x++) {
+      const tile = game.room.tiles[y][x];
+      if (tile.powderLevel && tile.powderLevel > 0) {
+        tile.powderLevel = Math.max(0, tile.powderLevel - 1);
+      }
+    }
+  }
 }
 
 export function appraiseItem(game: GameState, itemId: string): GameState {

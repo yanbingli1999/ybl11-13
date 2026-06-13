@@ -1,4 +1,92 @@
-import { RoomTemplate, TileType, Position, DoorInstance } from '../types/game';
+import { RoomTemplate, TileType, Position, DoorInstance, WindPath, Direction } from '../types/game';
+
+function getDirectionOffset(direction: Direction): Position {
+  switch (direction) {
+    case 'up': return { x: 0, y: -1 };
+    case 'down': return { x: 0, y: 1 };
+    case 'left': return { x: -1, y: 0 };
+    case 'right': return { x: 1, y: 0 };
+  }
+}
+
+function getOppositeDirection(direction: Direction): Direction {
+  switch (direction) {
+    case 'up': return 'down';
+    case 'down': return 'up';
+    case 'left': return 'right';
+    case 'right': return 'left';
+  }
+}
+
+function generateWindPaths(
+  width: number,
+  height: number,
+  vents: Position[],
+  hiddenDoors: Position[],
+  traps: Position[],
+  walls: Position[],
+  entrance: Position,
+  exit: Position
+): WindPath[] {
+  const windPaths: WindPath[] = [];
+  const directions: Direction[] = ['up', 'down', 'left', 'right'];
+
+  const allTargets = [...hiddenDoors, ...traps];
+
+  for (const vent of vents) {
+    const validDirections = directions.filter(dir => {
+      const offset = getDirectionOffset(dir);
+      const checkX = vent.x + offset.x;
+      const checkY = vent.y + offset.y;
+      return checkX > 0 && checkX < width - 1 && checkY > 0 && checkY < height - 1;
+    });
+
+    if (validDirections.length === 0) continue;
+
+    const direction = validDirections[Math.floor(Math.random() * validDirections.length)];
+    const offset = getDirectionOffset(direction);
+
+    let currentPos = { ...vent };
+    const path: Position[] = [{ ...vent }];
+    let target: Position | null = null;
+
+    for (let step = 0; step < Math.max(width, height); step++) {
+      const nextX = currentPos.x + offset.x;
+      const nextY = currentPos.y + offset.y;
+
+      if (nextX <= 0 || nextX >= width - 1 || nextY <= 0 || nextY >= height - 1) break;
+
+      const hitWall = walls.some(w => w.x === nextX && w.y === nextY);
+      if (hitWall) break;
+
+      currentPos = { x: nextX, y: nextY };
+      path.push({ ...currentPos });
+
+      const hitTarget = allTargets.find(t => t.x === nextX && t.y === nextY);
+      if (hitTarget) {
+        target = hitTarget;
+        break;
+      }
+
+      if ((currentPos.x === entrance.x && currentPos.y === entrance.y) ||
+          (currentPos.x === exit.x && currentPos.y === exit.y)) {
+        break;
+      }
+    }
+
+    if (path.length > 1) {
+      windPaths.push({
+        direction,
+        strength: 2 + Math.floor(Math.random() * 2),
+        source: { ...vent },
+        target: target || { ...currentPos },
+        path,
+      });
+    }
+  }
+
+  return windPaths;
+}
 
 function createEmptyRoom(width: number, height: number): TileType[][] {
   const tiles: TileType[][] = [];
@@ -31,12 +119,15 @@ export function generateRoomTemplate(depth: number): RoomTemplate {
   const width = 10 + Math.floor(Math.random() * 5);
   const height = 8 + Math.floor(Math.random() * 4);
 
+  const isDamp = Math.random() < 0.3;
+
   let tiles = createEmptyRoom(width, height);
 
   const entrance: Position = { x: 1, y: Math.floor(height / 2) };
   const exit: Position = { x: width - 2, y: Math.floor(height / 2) };
 
   const wallCount = Math.floor(width * height * 0.1) + depth;
+  const walls: Position[] = [];
   for (let i = 0; i < wallCount; i++) {
     const x = 2 + Math.floor(Math.random() * (width - 4));
     const y = 1 + Math.floor(Math.random() * (height - 2));
@@ -45,6 +136,7 @@ export function generateRoomTemplate(depth: number): RoomTemplate {
       !(x === exit.x && y === exit.y)
     ) {
       tiles[y][x] = 'wall';
+      walls.push({ x, y });
     }
   }
 
@@ -103,6 +195,7 @@ export function generateRoomTemplate(depth: number): RoomTemplate {
 
   const trapCount = Math.floor(depth / 2) + Math.floor(Math.random() * 3);
   const traps = [];
+  const trapPositions: Position[] = [];
   for (let i = 0; i < trapCount; i++) {
     const x = 2 + Math.floor(Math.random() * (width - 4));
     const y = 1 + Math.floor(Math.random() * (height - 2));
@@ -114,8 +207,57 @@ export function generateRoomTemplate(depth: number): RoomTemplate {
         triggered: false,
         visible: false,
       });
+      trapPositions.push({ x, y });
     }
   }
+
+  const ventCount = Math.min(2, 1 + Math.floor(Math.random() * 2));
+  const vents: Position[] = [];
+  for (let i = 0; i < ventCount; i++) {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const x = 1 + Math.floor(Math.random() * (width - 2));
+      const y = 1 + Math.floor(Math.random() * (height - 2));
+      if (
+        tiles[y][x] === 'wall' &&
+        !(x === entrance.x && y === entrance.y) &&
+        !(x === exit.x && y === exit.y)
+      ) {
+        tiles[y][x] = 'vent';
+        vents.push({ x, y });
+        break;
+      }
+    }
+  }
+
+  const hiddenDoorCount = Math.floor(Math.random() * 2);
+  const hiddenDoors: Position[] = [];
+  for (let i = 0; i < hiddenDoorCount; i++) {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const x = 1 + Math.floor(Math.random() * (width - 2));
+      const y = 1 + Math.floor(Math.random() * (height - 2));
+      if (
+        tiles[y][x] === 'wall' &&
+        !(x === entrance.x && y === entrance.y) &&
+        !(x === exit.x && y === exit.y) &&
+        !vents.some(v => v.x === x && v.y === y)
+      ) {
+        tiles[y][x] = 'hiddenDoor';
+        hiddenDoors.push({ x, y });
+        break;
+      }
+    }
+  }
+
+  const windPaths = generateWindPaths(
+    width,
+    height,
+    vents,
+    hiddenDoors,
+    trapPositions,
+    walls,
+    entrance,
+    exit
+  );
 
   const relicCount = 1 + Math.floor(Math.random() * 3);
   const relics = [];
@@ -154,6 +296,10 @@ export function generateRoomTemplate(depth: number): RoomTemplate {
     traps,
     relics,
     torches,
+    isDamp,
+    windPaths,
+    vents,
+    hiddenDoors,
   };
 }
 
@@ -167,7 +313,7 @@ export const TUTORIAL_ROOM: RoomTemplate = {
     ['wall', 'entrance', 'floor', 'floor', 'floor', 'wall', 'wall', 'floor', 'floor', 'floor', 'exit', 'wall'],
     ['wall', 'floor', 'floor', 'stone', 'floor', 'wall', 'wall', 'floor', 'relic', 'floor', 'floor', 'wall'],
     ['wall', 'floor', 'floor', 'floor', 'floor', 'door', 'door', 'floor', 'floor', 'floor', 'floor', 'wall'],
-    ['wall', 'floor', 'floor', 'floor', 'floor', 'wall', 'wall', 'floor', 'floor', 'floor', 'floor', 'wall'],
+    ['vent', 'floor', 'floor', 'floor', 'floor', 'wall', 'wall', 'floor', 'floor', 'floor', 'floor', 'hiddenDoor'],
     ['wall', 'floor', 'pressurePlate', 'floor', 'floor', 'wall', 'wall', 'floor', 'pressurePlate', 'floor', 'floor', 'wall'],
     ['wall', 'floor', 'floor', 'floor', 'floor', 'wall', 'wall', 'floor', 'floor', 'floor', 'floor', 'wall'],
     ['wall', 'floor', 'floor', 'floor', 'floor', 'wall', 'wall', 'floor', 'trap', 'floor', 'floor', 'wall'],
@@ -219,5 +365,23 @@ export const TUTORIAL_ROOM: RoomTemplate = {
   torches: [
     { x: 0, y: 1 },
     { x: 11, y: 1 },
+  ],
+  isDamp: false,
+  windPaths: [
+    {
+      direction: 'right',
+      strength: 3,
+      source: { x: 0, y: 4 },
+      target: { x: 11, y: 4 },
+      path: [
+        { x: 0, y: 4 }, { x: 1, y: 4 }, { x: 2, y: 4 }, { x: 3, y: 4 }, { x: 4, y: 4 },
+      ],
+    },
+  ],
+  vents: [
+    { x: 0, y: 4 },
+  ],
+  hiddenDoors: [
+    { x: 11, y: 4 },
   ],
 };

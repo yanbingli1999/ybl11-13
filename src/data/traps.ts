@@ -15,6 +15,13 @@ export const TRAPS: Record<string, Trap> = {
     effect: '中毒，持续掉血',
     visibleByDefault: false,
   },
+  poison_vent: {
+    id: 'poison_vent',
+    name: '毒气口',
+    damage: 20,
+    effect: '持续喷出毒气，靠近即中毒',
+    visibleByDefault: false,
+  },
   arrow: {
     id: 'arrow',
     name: '暗箭机关',
