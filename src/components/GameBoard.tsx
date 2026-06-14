@@ -51,16 +51,17 @@ export const GameBoard: React.FC<GameBoardProps> = ({ game }) => {
     }
 
     if (!tile.visible && tile.explored) {
-      return { ...baseStyle, backgroundColor: '#2d2d44', opacity: 0.5 };
+      const exploredBg = room.isDamp ? '#253045' : '#2d2d44';
+      return { ...baseStyle, backgroundColor: exploredBg, opacity: 0.6 };
     }
 
     let bgColor = '#3d3d5c';
     switch (tile.type) {
       case 'wall':
-        bgColor = '#4a4a6a';
+        bgColor = room.isDamp ? '#3d5068' : '#4a4a6a';
         break;
       case 'floor':
-        bgColor = tile.lit ? '#5a5a7a' : '#3d3d5c';
+        bgColor = tile.lit ? (room.isDamp ? '#4a6080' : '#5a5a7a') : (room.isDamp ? '#33455a' : '#3d3d5c');
         break;
       case 'entrance':
         bgColor = '#2d5a2d';
@@ -75,13 +76,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({ game }) => {
         bgColor = tile.activated ? '#4a7a4a' : '#5a5a5a';
         break;
       case 'vent':
-        bgColor = tile.revealed ? '#6a4a7a' : '#4a4a6a';
+        bgColor = tile.revealed ? '#6a4a7a' : (room.isDamp ? '#3d5068' : '#4a4a6a');
         break;
       case 'hiddenDoor':
-        bgColor = tile.revealed ? '#7a5a2d' : '#4a4a6a';
+        bgColor = tile.revealed ? '#7a5a2d' : (room.isDamp ? '#3d5068' : '#4a4a6a');
         break;
       default:
-        bgColor = tile.lit ? '#5a5a7a' : '#3d3d5c';
+        bgColor = tile.lit ? (room.isDamp ? '#4a6080' : '#5a5a7a') : (room.isDamp ? '#33455a' : '#3d3d5c');
     }
 
     if (tile.powderLevel && tile.powderLevel > 0) {
@@ -90,6 +91,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({ game }) => {
         ...baseStyle,
         backgroundColor: bgColor,
         boxShadow: `inset 0 0 ${10 + tile.powderLevel * 5}px rgba(255, 255, 255, ${powderOpacity})`,
+      };
+    }
+
+    if (room.isDamp && tile.type === 'floor') {
+      return {
+        ...baseStyle,
+        backgroundColor: bgColor,
+        boxShadow: 'inset 0 0 8px rgba(100, 150, 200, 0.15)',
       };
     }
 
@@ -105,6 +114,22 @@ export const GameBoard: React.FC<GameBoardProps> = ({ game }) => {
 
     if (!tile.visible && !tile.explored) {
       return null;
+    }
+
+    if (tile.type === 'vent') {
+      const vent = room.vents.find(v => v.position.x === x && v.position.y === y);
+      if (vent?.revealed) {
+        return tile.visible ? '💨' : <span style={{ opacity: 0.5 }}>💨</span>;
+      }
+      return '';
+    }
+
+    if (tile.type === 'hiddenDoor') {
+      const hd = room.hiddenDoors.find(h => h.position.x === x && h.position.y === y);
+      if (hd?.revealed) {
+        return tile.visible ? '🚪' : <span style={{ opacity: 0.5 }}>🚪</span>;
+      }
+      return '';
     }
 
     const trap = room.traps.find(
@@ -128,44 +153,27 @@ export const GameBoard: React.FC<GameBoardProps> = ({ game }) => {
       return '🔥';
     }
 
-    const vent = room.vents.find(
-      (v) => v.position.x === x && v.position.y === y && v.revealed
-    );
-    if (vent && tile.visible) {
-      return '💨';
-    }
-
-    const hiddenDoor = room.hiddenDoors.find(
-      (h) => h.position.x === x && h.position.y === y && h.revealed
-    );
-    if (hiddenDoor && tile.visible) {
-      return '🚪';
-    }
-
     if (tile.type === 'door') {
       return tile.activated ? '🚪' : '🔒';
     }
 
-    if (tile.powderLevel && tile.powderLevel > 0 && tile.visible) {
+    if (tile.powderLevel && tile.powderLevel > 0 && tile.explored) {
       const powderTrail = room.powderTrails.find(t =>
         t.positions.some(p => p.x === x && p.y === y)
       );
+      const opacity = tile.visible ? (0.6 + tile.powderLevel * 0.1) : 0.3;
       if (powderTrail) {
         return (
-          <span style={{ fontSize: '18px', opacity: 0.6 + tile.powderLevel * 0.1 }}>
+          <span style={{ fontSize: '18px', opacity }}>
             {directionArrows[powderTrail.direction]}
           </span>
         );
       }
       return (
-        <span style={{ fontSize: '16px', opacity: 0.5 }}>
+        <span style={{ fontSize: '16px', opacity: opacity * 0.8 }}>
           ✦
         </span>
       );
-    }
-
-    if ((tile.type === 'vent' || tile.type === 'hiddenDoor') && !tile.revealed && tile.visible) {
-      return '';
     }
 
     return tileIcons[tile.type] || '';

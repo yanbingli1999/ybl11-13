@@ -188,7 +188,7 @@ export function movePlayer(game: GameState, direction: Direction): GameState {
 
   const targetTile = newGame.room.tiles[newPos.y][newPos.x];
 
-  if (targetTile.type === 'wall') {
+  if (targetTile.type === 'wall' || targetTile.type === 'vent' || targetTile.type === 'hiddenDoor') {
     return newGame;
   }
 
@@ -490,7 +490,11 @@ export function nextFloor(game: GameState): GameState {
     newGame.player.stamina + 20
   );
 
-  newGame.message = `进入第 ${newGame.player.depth} 层！体力恢复了一些。`;
+  let floorMessage = `进入第 ${newGame.player.depth} 层！体力恢复了一些。`;
+  if (newRoom.isDamp) {
+    floorMessage += ' 💧 这层空气很潮湿，香粉会失效。';
+  }
+  newGame.message = floorMessage;
   newGame.turn += 1;
 
   updateVisibility(newGame);
@@ -662,67 +666,135 @@ export function usePowder(game: GameState): GameState {
 
   const { x: px, y: py } = newGame.player.position;
   const activeWindPaths = newGame.room.windPaths.filter(wp => {
-    return wp.path.some(p => Math.abs(p.x - px) <= 3 && Math.abs(p.y - py) <= 3);
+    return wp.path.some(p => Math.abs(p.x - px) <= 2 && Math.abs(p.y - py) <= 2);
   });
 
   if (activeWindPaths.length === 0) {
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = px + dx;
+        const ny = py + dy;
+        if (nx < 0 || nx >= newGame.room.width || ny < 0 || ny >= newGame.room.height) continue;
+        const tile = newGame.room.tiles[ny]?.[nx];
+        if (tile && tile.type !== 'wall' && tile.type !== 'vent' && tile.type !== 'hiddenDoor') {
+          tile.powderLevel = Math.max(tile.powderLevel || 0, 1);
+          tile.visible = true;
+          tile.explored = true;
+        }
+      }
+    }
     newGame.message = '💨 撒下了香粉，但附近没有明显的气流...试着移动到其他位置再试。';
     updatePowderTrails(newGame);
     updateVisibility(newGame);
     return newGame;
   }
 
-  const revealedPositions: Position[] = [];
   const revealedItems: string[] = [];
+  const allTrailPositions: Position[] = [];
+
+  function revealTileAt(x: number, y: number): { type: string } | null {
+    const tile = newGame.room.tiles[y]?.[x];
+    if (!tile) return null;
+
+    tile.visible = true;
+    tile.explored = true;
+
+    const vent = newGame.room.vents.find(v => v.position.x === x && v.position.y === y);
+    if (vent && !vent.revealed) {
+      vent.revealed = true;
+      tile.revealed = true;
+      return { type: '毒气口' };
+    }
+
+    const hiddenDoor = newGame.room.hiddenDoors.find(h => h.position.x === x && h.position.y === y);
+    if (hiddenDoor && !hiddenDoor.revealed) {
+      hiddenDoor.revealed = true;
+      tile.revealed = true;
+      return { type: '暗门' };
+    }
+
+    const trap = newGame.room.traps.find(t => t.position.x === x && t.position.y === y && !t.visible);
+    if (trap) {
+      trap.visible = true;
+      return { type: '陷阱' };
+    }
+
+    return null;
+  }
 
   for (const windPath of activeWindPaths) {
-    const offset = getDirectionOffset(windPath.direction);
-    let currentPos = { x: px, y: py };
-    const trail: Position[] = [{ ...currentPos }];
-    let revealedVentPos: Position | undefined;
-    let revealedHiddenDoorPos: Position | undefined;
-    let revealedTrapPos: Position | undefined;
+    const forwardOffset = getDirectionOffset(windPath.direction);
+    const backwardOffset = getDirectionOffset(
+      windPath.direction === 'up' ? 'down' :
+      windPath.direction === 'down' ? 'up' :
+      windPath.direction === 'left' ? 'right' : 'left'
+    );
 
-    for (let step = 0; step < windPath.strength + 3; step++) {
-      const nextX = currentPos.x + offset.x;
-      const nextY = currentPos.y + offset.y;
+    const trailForward: Position[] = [];
+    const trailBackward: Position[] = [];
+    const trail: Position[] = [{ x: px, y: py }];
+
+    let currentPos = { x: px, y: py };
+    for (let step = 0; step < windPath.strength + 4; step++) {
+      const nextX = currentPos.x + forwardOffset.x;
+      const nextY = currentPos.y + forwardOffset.y;
 
       if (nextX < 0 || nextX >= newGame.room.width || nextY < 0 || nextY >= newGame.room.height) break;
 
       const nextTile = newGame.room.tiles[nextY]?.[nextX];
-      if (!nextTile || nextTile.type === 'wall') break;
+      if (!nextTile) break;
+      if (nextTile.type === 'wall' || nextTile.type === 'vent' || nextTile.type === 'hiddenDoor') {
+        const revealed = revealTileAt(nextX, nextY);
+        if (revealed) revealedItems.push(revealed.type);
+        break;
+      }
 
       currentPos = { x: nextX, y: nextY };
+      trailForward.push({ ...currentPos });
       trail.push({ ...currentPos });
+      allTrailPositions.push({ ...currentPos });
 
-      const vent = newGame.room.vents.find(v => v.position.x === nextX && v.position.y === nextY);
-      if (vent && !vent.revealed) {
-        vent.revealed = true;
-        nextTile.revealed = true;
-        revealedVentPos = vent.position;
-        revealedItems.push('毒气口');
-      }
-
-      const hiddenDoor = newGame.room.hiddenDoors.find(h => h.position.x === nextX && h.position.y === nextY);
-      if (hiddenDoor && !hiddenDoor.revealed) {
-        hiddenDoor.revealed = true;
-        nextTile.revealed = true;
-        revealedHiddenDoorPos = hiddenDoor.position;
-        revealedItems.push('暗门');
-      }
-
-      const trap = newGame.room.traps.find(t => t.position.x === nextX && t.position.y === nextY && !t.visible);
-      if (trap) {
-        trap.visible = true;
-        revealedTrapPos = trap.position;
-        revealedItems.push('陷阱');
-      }
+      const revealed = revealTileAt(nextX, nextY);
+      if (revealed) revealedItems.push(revealed.type);
 
       if (windPath.path.some(p => p.x === nextX && p.y === nextY)) {
-        const tile = newGame.room.tiles[nextY][nextX];
-        tile.powderLevel = Math.min(3, (tile.powderLevel || 0) + windPath.strength);
-        revealedPositions.push({ x: nextX, y: nextY });
+        nextTile.powderLevel = Math.min(3, (nextTile.powderLevel || 0) + windPath.strength);
       }
+    }
+
+    currentPos = { x: px, y: py };
+    for (let step = 0; step < 2; step++) {
+      const nextX = currentPos.x + backwardOffset.x;
+      const nextY = currentPos.y + backwardOffset.y;
+
+      if (nextX < 0 || nextX >= newGame.room.width || nextY < 0 || nextY >= newGame.room.height) break;
+
+      const nextTile = newGame.room.tiles[nextY]?.[nextX];
+      if (!nextTile) break;
+      if (nextTile.type === 'wall' || nextTile.type === 'vent' || nextTile.type === 'hiddenDoor') {
+        const revealed = revealTileAt(nextX, nextY);
+        if (revealed) revealedItems.push(revealed.type);
+        break;
+      }
+
+      currentPos = { x: nextX, y: nextY };
+      trailBackward.push({ ...currentPos });
+      trail.unshift({ ...currentPos });
+      allTrailPositions.push({ ...currentPos });
+
+      const revealed = revealTileAt(nextX, nextY);
+      if (revealed) revealedItems.push(revealed.type);
+
+      if (windPath.path.some(p => p.x === nextX && p.y === nextY)) {
+        nextTile.powderLevel = Math.min(3, (nextTile.powderLevel || 0) + 1);
+      }
+    }
+
+    const playerTile = newGame.room.tiles[py]?.[px];
+    if (playerTile) {
+      playerTile.powderLevel = Math.min(3, (playerTile.powderLevel || 0) + 2);
+      playerTile.visible = true;
+      playerTile.explored = true;
     }
 
     if (trail.length > 1) {
@@ -730,26 +802,23 @@ export function usePowder(game: GameState): GameState {
         positions: trail,
         turnsRemaining: 4,
         direction: windPath.direction,
-        revealedVent: revealedVentPos,
-        revealedHiddenDoor: revealedHiddenDoorPos,
-        revealedTrap: revealedTrapPos,
       });
     }
   }
 
-  for (const pos of revealedPositions) {
+  for (const pos of allTrailPositions) {
     const tile = newGame.room.tiles[pos.y]?.[pos.x];
     if (tile) {
-      tile.explored = true;
       tile.visible = true;
+      tile.explored = true;
     }
   }
 
-  if (revealedItems.length > 0) {
-    const uniqueItems = [...new Set(revealedItems)];
+  const uniqueItems = [...new Set(revealedItems)];
+  if (uniqueItems.length > 0) {
     newGame.message = `💨 香粉随风飘散！发现了：${uniqueItems.join('、')}！剩余香粉：${newGame.player.incensePowderRemaining}份`;
   } else {
-    newGame.message = `💨 香粉随风飘散，显示出风向！剩余香粉：${newGame.player.incensePowderRemaining}份`;
+    newGame.message = `💨 香粉随风飘散，显示出风向！沿着箭头方向找一找有什么... 剩余香粉：${newGame.player.incensePowderRemaining}份`;
   }
 
   updatePowderTrails(newGame);
